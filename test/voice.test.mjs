@@ -75,3 +75,21 @@ test('findOhms edge cases', () => {
   assert.equal(findOhms('nothing here'), null);
   assert.equal(findOhms('2m2'), 2.2e6);
 });
+
+test('real Whisper transcripts from the live worker (test/fixtures/*.wav)', () => {
+  assert.deepEqual(parseCommand('4.7 k'), { type: 'resistor', ohms: 4700 });
+  assert.deepEqual(parseCommand('4.7 kOhm.'), { type: 'resistor', ohms: 4700 });
+  assert.deepEqual(parseCommand('Blue LED 12 volt.'), { type: 'led', volts: 12, led: 4 });
+  assert.deepEqual(parseCommand('LM358.'), { type: 'pinout', index: 1 });
+});
+
+test('misheard audio must not trigger navigation', () => {
+  assert.equal(parseCommand('And key to home.').type, 'unknown');
+  assert.equal(parseCommand('Go back home please now').type, 'unknown');
+  assert.equal(parseCommand('Home').type, 'home');
+  assert.equal(parseCommand('Zurück zum Start').type, 'home');
+  assert.deepEqual(parseCommand('Thank you, 10kOhm.'), { type: 'resistor', ohms: 10000 });
+  assert.deepEqual(parseCommand('10kOhm.'), { type: 'resistor', ohms: 10000 });
+  assert.deepEqual(parseCommand('2.2 K.'), { type: 'resistor', ohms: 2200 });
+  assert.deepEqual(parseCommand('Red LED 5 volt.'), { type: 'led', volts: 5, led: 0 });
+});
