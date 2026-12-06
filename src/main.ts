@@ -10,6 +10,7 @@ import {
 } from './electronics';
 import { DEFAULT_CHECKLIST, FORMULAS, LEDS, PINOUTS, SUPPLIES } from './content';
 import { parseCommand, Command } from './voice';
+import { newVad, vadDone, vadStep } from './audio';
 
 declare const __STT_URL__: string;
 
@@ -352,7 +353,7 @@ function handleEvent(ev: any) {
   if (ev.audioEvent) { onAudio(ev.audioEvent.audioPcm); return; }
   const any = ev.listEvent ?? ev.textEvent ?? ev.sysEvent;
   if (any?.eventType === OsEventTypeList.LONG_PRESS_EVENT) { void startVoice(); return; }
-  if (any?.eventType === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) { void stopVoice(); return; }
+  if (any?.eventType === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) { onRelease(); return; }
   if (ev.sysEvent?.eventType === OsEventTypeList.FOREGROUND_ENTER_EVENT) { void render(); return; }
   if (ev.sysEvent?.eventType === OsEventTypeList.DOUBLE_CLICK_EVENT) { back(); return; }
 
@@ -369,6 +370,7 @@ function handleEvent(ev: any) {
   if (now - lastInputAt < 120) return;
   lastInputAt = now;
 
+  if (recording && inp === 'click') { void stopVoice(); return; }
   if (inp === 'double') { back(); return; }
 
   const s = stack[stack.length - 1];
@@ -392,20 +394,39 @@ function handleEvent(ev: any) {
 const STT_URL = new URLSearchParams(location.search).get('stt') || __STT_URL__;
 const MAX_RECORD_MS = 8000;
 const MAX_BYTES = 16000 * 2 * 8;
+const NO_AUDIO_MS = 3000;      // mic never delivered anything
+const NO_SPEECH_MS = 6000;     // hands-free: nobody said anything
 let recording = false;
+let handsFree = false;         // release came early: keep listening until a pause
 let chunks: Uint8Array[] = [];
 let recordTimer: ReturnType<typeof setTimeout> | undefined;
+let noAudioTimer: ReturnType<typeof setTimeout> | undefined;
+let vad = newVad();
+let micT0 = 0;
+let peak = 0;
+
+function diag(text: string) {
+  const el = document.getElementById('mic-diag');
+  if (el) el.textContent = text;
+}
 
 function onAudio(pcm: Uint8Array | number[] | undefined) {
   if (!recording || !pcm) return;
+  const chunk = pcm instanceof Uint8Array ? pcm : Uint8Array.from(pcm);
   const total = chunks.reduce((n, c) => n + c.length, 0);
   if (total >= MAX_BYTES) { void stopVoice(); return; } // 8 s of 16 kHz s16le
-  chunks.push(pcm instanceof Uint8Array ? pcm : Uint8Array.from(pcm));
-  if (!announced) {
-    announced = true;
+  const first = chunks.length === 0;
+  chunks.push(chunk);
+  const level = vadStep(vad, chunk);
+  peak = Math.max(peak, level);
+  diag(`Mic: ${chunks.length} chunks, level ${Math.round(level)} (peak ${Math.round(peak)})${vad.speech ? ', speech heard' : ''}`);
+  if (first) {
+    clearTimeout(noAudioTimer);
     log('mic ready after', Date.now() - micT0, 'ms');
-    void setTitle('Speak now...  release when done');
+    void setTitle(handsFree ? 'Speak now...  I stop when you pause' : 'Speak now...  release when done');
   }
+  if (handsFree && vadDone(vad)) void stopVoice();
+  else if (handsFree && !vad.speech && vad.elapsedMs > NO_SPEECH_MS) void stopVoice();
 }
 
 /** Wrap raw PCM s16le 16 kHz mono into a WAV file. */
@@ -421,29 +442,49 @@ export function toWav(pcm: Uint8Array, rate = 16000): Uint8Array {
   return out;
 }
 
-let micT0 = 0;
-let announced = false;
-
 async function startVoice() {
   if (recording || !bridge) return;
   recording = true;
+  handsFree = false;
   chunks = [];
-  announced = false;
+  vad = newVad();
+  peak = 0;
   micT0 = Date.now();
+  diag('Mic: starting...');
   // Open the mic first; "speak now" appears only once audio actually flows,
   // otherwise the first word gets lost while the mic is still starting.
   await setTitle('Mic starting...');
-  try { await bridge.audioControl(true, AudioInputSource.Glasses); } catch (e) { log('mic', e); }
+  try { await bridge.audioControl(true, AudioInputSource.Glasses); } catch (e) { log('mic', e); diag(`Mic error: ${e}`); }
   recordTimer = setTimeout(() => void stopVoice(), MAX_RECORD_MS);
+  noAudioTimer = setTimeout(() => {
+    if (recording && chunks.length === 0) {
+      diag('Mic: no audio at all. Simulator: check the Windows microphone permission and the input device (--aid).');
+      void stopVoice();
+    }
+  }, NO_AUDIO_MS);
+}
+
+/** Release of the long press. A short press switches to hands-free listening. */
+function onRelease() {
+  if (!recording) return;
+  const heldMs = Date.now() - micT0;
+  if (heldMs < 1200 || !vad.speech) {
+    handsFree = true;
+    if (chunks.length) void setTitle('Speak now...  I stop when you pause');
+    return;
+  }
+  void stopVoice();
 }
 
 async function stopVoice() {
   if (!recording) return;
   recording = false;
   clearTimeout(recordTimer);
+  clearTimeout(noAudioTimer);
   try { await bridge?.audioControl(false); } catch { /* ignore */ }
   const total = chunks.reduce((n, c) => n + c.length, 0);
-  if (total < 3200) { await flash('No audio - hold, speak, then release'); return; }
+  if (total < 3200) { await flash('No mic audio - see phone screen'); return; }
+  if (!vad.speech) { await flash('Nothing heard - speak louder or closer'); return; }
   const pcm = new Uint8Array(total);
   let o = 0;
   for (const c of chunks) { pcm.set(c, o); o += c.length; }
@@ -452,7 +493,7 @@ async function stopVoice() {
     const res = await fetch(STT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'audio/wav', 'X-App': 'benchmate' },
-      body: new Blob([toWav(pcm) as BlobPart], { type: "audio/wav" }),
+      body: new Blob([toWav(pcm) as BlobPart], { type: 'audio/wav' }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || res.status);
