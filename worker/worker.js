@@ -1,7 +1,7 @@
 // BenchMate speech-to-text proxy (Cloudflare Worker + Workers AI Whisper).
 // POST /stt   body: audio/wav (16 kHz mono PCM from the G2 mic), max ~20 s
 // GET  /      health check
-// GET  /selftest  speaks a test phrase with MeloTTS and transcribes it
+// GET  /selftest  (legacy: needs MeloTTS, which Cloudflare retired on 2026-11-20; use test/fixtures instead)
 const MAX_BYTES = 700000;
 const PROMPT = 'Electronics workbench. Resistor values like 4.7 kOhm, 4k7, 220 Ohm, 10k, 1 MOhm. ' +
   'Chips: NE555, LM358, 74HC595, ULN2003, 7805, LM317, AMS1117, BC547, 2N3904, IRLZ44N. LED 5 volt blue.';
