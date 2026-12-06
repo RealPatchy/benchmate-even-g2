@@ -21,6 +21,7 @@ driven entirely by the temple touchpad or the R1 ring.
 | **Voice commands** (v1.1) | Hold the temple touchpad or R1 ring, speak, release: "4.7 k", "4k7", "vier komma sieben Kilo", "LED 12 volt blue", "LM358", "Checkliste". English and German, digits or spoken numbers. |
 
 Controls: swipe = move, tap = select / next, double-tap = back, **hold = speak**.
+A short press also starts listening: speak, then pause - BenchMate stops by itself (simple voice-activity detection, `src/audio.ts`). A tap ends listening early.
 The phone screen also has a text box that accepts the same commands.
 
 ## Voice architecture
@@ -33,6 +34,13 @@ glasses <-- navigate to screen <-- command parser (src/voice.ts) <-- transcript
 
 The worker stores no audio. Test it with the spoken clips in `test/fixtures/` ("4.7 k", "vier komma sieben Kilo Ohm", "blue LED twelve volt", "LM358") - all four come back correctly from Whisper. Deploy your own with `cd worker && npx wrangler deploy`
 and build the app with `STT_URL=https://your-host/stt npm run build`.
+
+## Troubleshooting voice in the simulator
+
+- Title stays at "Mic starting..." / phone screen says "no audio at all": the simulator gets nothing from your microphone.
+  Windows: Settings > Privacy > Microphone > allow desktop apps. List devices with
+  `npx evenhub-simulator --list-audio-input-devices` and pick one with `--aid <ID>`.
+- The phone screen shows live mic levels ("Mic: 23 chunks, level 1200") to check the input.
 
 ## Development
 
