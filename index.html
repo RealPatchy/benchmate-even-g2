@@ -19,6 +19,8 @@
     p { margin:0 0 8px; color:var(--dim); }
     #mirror { margin:0; padding:12px; border-radius:10px; background:#000; color:var(--acc);
               font:13px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; min-height:120px; }
+    #cmd { flex:1; background:#000; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px; font:15px inherit; }
+    #go { background:var(--acc); color:#000; }
     textarea { width:100%; min-height:200px; background:#000; color:var(--txt); border:1px solid var(--line);
                border-radius:10px; padding:10px; font:14px/1.5 inherit; resize:vertical; }
     .row { display:flex; gap:8px; align-items:center; margin-top:10px; }
@@ -39,6 +41,14 @@
   </section>
 
   <section>
+    <h2>Voice &amp; quick commands</h2>
+    <p>Hold the temple touchpad or the R1 ring, say a value like <b>"4.7 k"</b>, <b>"LED 5 volt blue"</b> or <b>"NE555"</b>, then release. You can also type it here.</p>
+    <div class="row"><input id="cmd" placeholder="e.g. 4k7, 220 ohm, LM358" autocomplete="off"><button id="go">Show</button></div>
+    <p id="voice-status" style="margin:8px 0 0"></p>
+    <p id="heard" style="margin:2px 0 0;color:var(--acc)"></p>
+  </section>
+
+  <section>
     <h2>Repair checklist</h2>
     <p>One step per line. Step through it hands-free on the glasses while you work on a board.</p>
     <textarea id="steps" spellcheck="false"></textarea>
@@ -51,6 +61,7 @@
       <li>Swipe on the temple or the R1 ring to move</li>
       <li>Tap to select or go to the next step</li>
       <li>Double-tap to go back</li>
+      <li>Hold, speak, release for voice commands (needs internet)</li>
     </ul>
   </section>
 

@@ -1,11 +1,11 @@
 {
   "name": "benchmate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Hands-free electronics reference for the Even Realities G2 smart glasses",
   "scripts": {
     "build": "sh build.sh",
     "typecheck": "tsc",
-    "test": "esbuild src/electronics.ts --format=esm --outfile=build-test/electronics.js --log-level=warning && node --test test/electronics.test.mjs",
+    "test": "esbuild src/electronics.ts --format=esm --outfile=build-test/electronics.js --log-level=warning && esbuild src/voice.ts --bundle --format=esm --outfile=build-test/voice.js --log-level=warning && node --test test/*.test.mjs",
     "dev": "npm run build && npx serve dist -l 5173",
     "sim": "evenhub-simulator http://localhost:5173/index.html",
     "pack": "npm run build && evenhub pack app.json ./dist -o BenchMate.ehpk"
