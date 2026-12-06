@@ -31,7 +31,7 @@ G2 mic (PCM 16 kHz) --hold/release--> WAV --> Cloudflare Worker (worker/) --> Wo
 glasses <-- navigate to screen <-- command parser (src/voice.ts) <-- transcript
 ```
 
-The worker keeps no audio and no logs. Deploy your own with `cd worker && npx wrangler deploy`
+The worker stores no audio. Test it with the spoken clips in `test/fixtures/` ("4.7 k", "vier komma sieben Kilo Ohm", "blue LED twelve volt", "LM358") - all four come back correctly from Whisper. Deploy your own with `cd worker && npx wrangler deploy`
 and build the app with `STT_URL=https://your-host/stt npm run build`.
 
 ## Development
