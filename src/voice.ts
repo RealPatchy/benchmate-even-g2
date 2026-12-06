@@ -179,15 +179,20 @@ const FORMULA_KEYS: [number, string[]][] = [
 
 const has = (s: string, keys: string[]) => keys.some((k) => ` ${s} `.includes(k.startsWith(' ') ? k : k));
 
+const FILLERS = /^(?:(?:thank you|thanks|okay|ok|so|uh|um|ähm|also|bitte|please|and|und)\s+)+/;
+
 export function parseCommand(raw: string): Command {
-  const s = normalise(raw);
+  const s = normalise(raw).replace(FILLERS, '');
   const compact = s.replace(/\s+/g, '');
   const words = ` ${s} `;
 
   if (!s) return { type: 'unknown', text: raw };
 
-  if (/\b(home|menu|menü|start|hauptmenu|hauptmenü)\b/.test(s)) return { type: 'home' };
-  if (/\b(checklist|checkliste|repair|reparatur)\b/.test(s)) return { type: 'checklist' };
+  // Navigation words only count when said (almost) on their own, so that a
+  // misheard value like "And key to home" never throws the user out.
+  const wordCount = s.split(' ').length;
+  if (/^(?:go\s+)?(?:back\s+)?(?:to\s+)?(?:the\s+)?(?:home|menu|menü|start|main menu|hauptmenu|hauptmenü|zurück zum start)$/.test(s)) return { type: 'home' };
+  if (wordCount <= 4 && /\b(checklist|checkliste|repair|reparatur)\b/.test(s)) return { type: 'checklist' };
 
   // LED before resistor: "LED 5 volt blue" contains a number too
   if (/\bled\b|\bleds\b|leuchtdiode/.test(s)) {

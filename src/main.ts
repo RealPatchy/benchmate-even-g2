@@ -401,6 +401,11 @@ function onAudio(pcm: Uint8Array | number[] | undefined) {
   const total = chunks.reduce((n, c) => n + c.length, 0);
   if (total >= MAX_BYTES) { void stopVoice(); return; } // 8 s of 16 kHz s16le
   chunks.push(pcm instanceof Uint8Array ? pcm : Uint8Array.from(pcm));
+  if (!announced) {
+    announced = true;
+    log('mic ready after', Date.now() - micT0, 'ms');
+    void setTitle('Speak now...  release when done');
+  }
 }
 
 /** Wrap raw PCM s16le 16 kHz mono into a WAV file. */
@@ -416,11 +421,18 @@ export function toWav(pcm: Uint8Array, rate = 16000): Uint8Array {
   return out;
 }
 
+let micT0 = 0;
+let announced = false;
+
 async function startVoice() {
   if (recording || !bridge) return;
   recording = true;
   chunks = [];
-  await setTitle('Listening...  release to stop');
+  announced = false;
+  micT0 = Date.now();
+  // Open the mic first; "speak now" appears only once audio actually flows,
+  // otherwise the first word gets lost while the mic is still starting.
+  await setTitle('Mic starting...');
   try { await bridge.audioControl(true, AudioInputSource.Glasses); } catch (e) { log('mic', e); }
   recordTimer = setTimeout(() => void stopVoice(), MAX_RECORD_MS);
 }
