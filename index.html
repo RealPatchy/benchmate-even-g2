@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BenchMate</title>
+  <style>
+    :root { --bg:#0e0f0e; --card:#181a18; --line:#2a2d2a; --txt:#e8ece8; --dim:#8a918a; --acc:#5dff8a; }
+    * { box-sizing: border-box; }
+    body { margin:0; padding:20px 16px 40px; background:var(--bg); color:var(--txt);
+           font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    header { display:flex; align-items:center; gap:12px; margin-bottom:6px; }
+    .logo { width:40px; height:40px; border-radius:10px; background:var(--acc); color:#000;
+            display:grid; place-items:center; font-weight:800; font-size:18px; }
+    h1 { font-size:22px; margin:0; }
+    #status { color:var(--dim); font-size:13px; margin:0 0 18px; }
+    section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+    h2 { font-size:15px; margin:0 0 8px; }
+    p { margin:0 0 8px; color:var(--dim); }
+    #mirror { margin:0; padding:12px; border-radius:10px; background:#000; color:var(--acc);
+              font:13px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; min-height:120px; }
+    textarea { width:100%; min-height:200px; background:#000; color:var(--txt); border:1px solid var(--line);
+               border-radius:10px; padding:10px; font:14px/1.5 inherit; resize:vertical; }
+    .row { display:flex; gap:8px; align-items:center; margin-top:10px; }
+    button { border:0; border-radius:10px; padding:10px 16px; font-weight:600; font-size:14px; }
+    #save { background:var(--acc); color:#000; }
+    #reset { background:var(--line); color:var(--txt); }
+    #saved { color:var(--acc); font-size:13px; }
+    ul { margin:0; padding-left:18px; color:var(--dim); }
+  </style>
+</head>
+<body>
+  <header><div class="logo">B</div><h1>BenchMate</h1></header>
+  <p id="status">Connecting…</p>
+
+  <section>
+    <h2>On your glasses now</h2>
+    <pre id="mirror"></pre>
+  </section>
+
+  <section>
+    <h2>Repair checklist</h2>
+    <p>One step per line. Step through it hands-free on the glasses while you work on a board.</p>
+    <textarea id="steps" spellcheck="false"></textarea>
+    <div class="row"><button id="save">Save</button><button id="reset">Default</button><span id="saved"></span></div>
+  </section>
+
+  <section>
+    <h2>Controls</h2>
+    <ul>
+      <li>Swipe on the temple or the R1 ring to move</li>
+      <li>Tap to select or go to the next step</li>
+      <li>Double-tap to go back</li>
+    </ul>
+  </section>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
