@@ -1,4 +1,5 @@
 import {
+  AudioInputSource,
   EvenAppBridge,
   OsEventTypeList,
   StartUpPageCreateResult,
@@ -8,6 +9,9 @@ import {
   bands4, bands5, DECADES, E12, formatOhms, ledResistor, ohms, powerRating, smd3, smd4,
 } from './electronics';
 import { DEFAULT_CHECKLIST, FORMULAS, LEDS, PINOUTS, SUPPLIES } from './content';
+import { parseCommand, Command } from './voice';
+
+declare const __STT_URL__: string;
 
 // ---------------------------------------------------------------------------
 // Screen model
@@ -138,7 +142,30 @@ async function updateBody(s: TextScreen) {
   await bridge.textContainerUpgrade({ containerID: 1, containerName: 'title', content: s.title } as any);
 }
 
-function push(s: Screen) { stack.push(s); void render(); }
+let batching = false;
+function push(s: Screen) { stack.push(s); if (!batching) void render(); }
+
+/** Replace the whole navigation stack in one go (one rebuild on the glasses). */
+function navigate(build: () => void) {
+  stack.length = 0;
+  stack.push(home());
+  batching = true;
+  try { build(); } finally { batching = false; }
+  void render();
+}
+
+/** Temporarily replace the title line (used for voice status). */
+async function setTitle(text: string) {
+  const el = document.getElementById('voice-status');
+  if (el) el.textContent = text;
+  if (!bridge || !started) return;
+  await bridge.textContainerUpgrade({ containerID: 1, containerName: 'title', content: text } as any);
+}
+
+async function restoreTitle() {
+  const top = stack[stack.length - 1];
+  if (top) await setTitle(top.title);
+}
 
 function back() {
   if (stack.length > 1) { stack.pop(); void render(); return; }
@@ -153,7 +180,7 @@ function back() {
 function home(): ListScreen {
   return {
     kind: 'list',
-    title: 'BenchMate  -  electronics at a glance',
+    title: 'BenchMate  -  hold to speak a value',
     items: ['Resistor colour code', 'LED series resistor', 'Pinouts', 'Repair checklist', 'Formulas & codes'],
     select: (i) => [resistorBase, ledSupply, pinoutList, checklistScreen, formulaList][i]?.(),
   };
@@ -191,16 +218,23 @@ export function resistorText(r: number): { title: string; body: string } {
       `5-band 1%:  ${b5 ? b5.join(' - ') : 'n/a'}`,
       `SMD:  ${smd3(r) ?? 'n/a'}  (E24)     ${smd4(r) ?? 'n/a'}  (E96)`,
       '',
-      `swipe = next/prev value   ${HINT}`,
+      `swipe = next/prev   hold = speak   ${HINT}`,
     ].join('\n'),
   };
 }
 
-function resistorDetail(idx: number) {
+function nearestIndex(r: number): number {
+  let best = 0;
+  RES_VALUES.forEach((v, i) => { if (Math.abs(Math.log(v / r)) < Math.abs(Math.log(RES_VALUES[best] / r))) best = i; });
+  return best;
+}
+
+function resistorDetail(idx: number, exact?: number) {
   const s: TextScreen = { kind: 'text', title: '', body: '' };
   let i = idx;
   const set = () => Object.assign(s, resistorText(RES_VALUES[i]));
-  set();
+  if (exact !== undefined) Object.assign(s, resistorText(exact));
+  else set();
   s.input = (inp) => {
     if (inp === 'down' && i < RES_VALUES.length - 1) i++;
     else if (inp === 'up' && i > 0) i--;
@@ -315,6 +349,10 @@ function toInput(t: OsEventTypeList | undefined): Input | null {
 let lastInputAt = 0;
 
 function handleEvent(ev: any) {
+  if (ev.audioEvent) { onAudio(ev.audioEvent.audioPcm); return; }
+  const any = ev.listEvent ?? ev.textEvent ?? ev.sysEvent;
+  if (any?.eventType === OsEventTypeList.LONG_PRESS_EVENT) { void startVoice(); return; }
+  if (any?.eventType === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) { void stopVoice(); return; }
   if (ev.sysEvent?.eventType === OsEventTypeList.FOREGROUND_ENTER_EVENT) { void render(); return; }
   if (ev.sysEvent?.eventType === OsEventTypeList.DOUBLE_CLICK_EVENT) { back(); return; }
 
@@ -343,6 +381,122 @@ function handleEvent(ev: any) {
     s.select(idx);
   } else if (s.kind === 'text' && s.input) {
     s.input(inp);
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Voice: hold the temple / ring, speak, release
+// ---------------------------------------------------------------------------
+
+const STT_URL = new URLSearchParams(location.search).get('stt') || __STT_URL__;
+const MAX_RECORD_MS = 8000;
+const MAX_BYTES = 16000 * 2 * 8;
+let recording = false;
+let chunks: Uint8Array[] = [];
+let recordTimer: ReturnType<typeof setTimeout> | undefined;
+
+function onAudio(pcm: Uint8Array | number[] | undefined) {
+  if (!recording || !pcm) return;
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  if (total >= MAX_BYTES) { void stopVoice(); return; } // 8 s of 16 kHz s16le
+  chunks.push(pcm instanceof Uint8Array ? pcm : Uint8Array.from(pcm));
+}
+
+/** Wrap raw PCM s16le 16 kHz mono into a WAV file. */
+export function toWav(pcm: Uint8Array, rate = 16000): Uint8Array {
+  const out = new Uint8Array(44 + pcm.length);
+  const v = new DataView(out.buffer);
+  const str = (o: number, t: string) => { for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, pcm.length, true);
+  out.set(pcm, 44);
+  return out;
+}
+
+async function startVoice() {
+  if (recording || !bridge) return;
+  recording = true;
+  chunks = [];
+  await setTitle('Listening...  release to stop');
+  try { await bridge.audioControl(true, AudioInputSource.Glasses); } catch (e) { log('mic', e); }
+  recordTimer = setTimeout(() => void stopVoice(), MAX_RECORD_MS);
+}
+
+async function stopVoice() {
+  if (!recording) return;
+  recording = false;
+  clearTimeout(recordTimer);
+  try { await bridge?.audioControl(false); } catch { /* ignore */ }
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  if (total < 3200) { await flash('No audio - hold, speak, then release'); return; }
+  const pcm = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) { pcm.set(c, o); o += c.length; }
+  await setTitle('Recognising...');
+  try {
+    const res = await fetch(STT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/wav', 'X-App': 'benchmate' },
+      body: new Blob([toWav(pcm) as BlobPart], { type: "audio/wav" }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.status);
+    await runCommand(String(data.text || ''));
+  } catch (e) {
+    log('stt', e);
+    await flash('Voice needs internet - try again');
+  }
+}
+
+async function flash(msg: string, ms = 2500) {
+  await setTitle(msg);
+  setTimeout(() => void restoreTitle(), ms);
+}
+
+export async function runCommand(text: string) {
+  const heard = document.getElementById('heard');
+  if (heard) heard.textContent = text ? `"${text}"` : '';
+  const c: Command = parseCommand(text);
+  log('command', text, c);
+  switch (c.type) {
+    case 'resistor':
+      navigate(() => resistorDetail(nearestIndex(c.ohms), c.ohms));
+      return;
+    case 'led':
+      navigate(() => {
+        ledSupply();
+        if (c.volts !== undefined) {
+          ledType(c.volts);
+          if (c.led !== undefined) ledResult(c.volts, c.led);
+        }
+      });
+      return;
+    case 'pinout':
+      navigate(() => {
+        pinoutList();
+        if (c.index >= 0) {
+          const p = PINOUTS[c.index];
+          push({ kind: 'columns', title: p.title, left: p.left.join('\n'), right: p.right.join('\n') });
+        }
+      });
+      return;
+    case 'formula':
+      navigate(() => {
+        formulaList();
+        push({ kind: 'text', title: FORMULAS[c.index].title, body: FORMULAS[c.index].body });
+      });
+      return;
+    case 'checklist':
+      navigate(() => checklistScreen());
+      return;
+    case 'home':
+      navigate(() => { /* home only */ });
+      return;
+    default:
+      await flash(text ? `Not understood: ${text.slice(0, 40)}` : 'Nothing heard - try again');
   }
 }
 
@@ -384,6 +538,10 @@ async function saveChecklist() {
 }
 
 function wirePhoneUi() {
+  const cmd = document.getElementById('cmd') as HTMLInputElement | null;
+  const go = () => { if (cmd && cmd.value.trim()) { void runCommand(cmd.value.trim()); cmd.value = ''; } };
+  document.getElementById('go')?.addEventListener('click', go);
+  cmd?.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   document.getElementById('save')?.addEventListener('click', () => void saveChecklist());
   document.getElementById('reset')?.addEventListener('click', () => {
     (document.getElementById('steps') as HTMLTextAreaElement).value = DEFAULT_CHECKLIST.join('\n');
