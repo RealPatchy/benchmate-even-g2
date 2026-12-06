@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "description": "Hands-free electronics reference for the Even Realities G2 smart glasses",
   "scripts": {
-    "build": "sh build.sh",
+    "build": "node build.mjs",
     "typecheck": "tsc",
     "test": "esbuild src/electronics.ts --format=esm --outfile=build-test/electronics.js --log-level=warning && esbuild src/voice.ts --bundle --format=esm --outfile=build-test/voice.js --log-level=warning && node --test test/*.test.mjs",
     "dev": "npm run build && npx serve dist -l 5173",
